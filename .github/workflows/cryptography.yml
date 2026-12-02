@@ -21,6 +21,7 @@ jobs:
           - { VERSION: "cp311", ABI_VERSION: 'py39' }
           - { VERSION: "cp311", ABI_VERSION: 'py311' }
           - { VERSION: "cp314t" }
+          - { VERSION: "cp315t", ABI_VERSION: 'py315' }
         MANYLINUX:
           - { NAME: "manylinux_2_38_loongarch64", CONTAINER: "cryptography-manylinux_2_38:loongarch64", RUNNER: "ubuntu-24.04" }
           - { NAME: "musllinux_1_2_loongarch64", CONTAINER: "cryptography-musllinux_1_2:loongarch64", RUNNER: "ubuntu-24.04" }
@@ -98,11 +99,15 @@ jobs:
         if: env.BUILD != 'false'
         uses: loong64/cibuildwheel@v4.3.5
         env:
+          CIBW_BEFORE_ALL_LINUX: >
+            lld="$(/root/.cargo/bin/rustc --print target-libdir)/../bin/gcc-ld/ld.lld" &&
+            ln -sf "$lld" /usr/local/bin/ld.lld
           CIBW_BUILD_FRONTEND: "build[uv]"
           CIBW_ENVIRONMENT_LINUX: >
             OPENSSL_DIR="/opt/pyca/cryptography/openssl"
             OPENSSL_STATIC=1
             RUSTUP_HOME="/root/.rustup"
+            RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
 
       - name: Check wheel
