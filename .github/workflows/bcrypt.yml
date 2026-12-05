@@ -41,15 +41,24 @@ jobs:
           echo "UV_EXTRA_INDEX_URL=https://gitlab.com/api/v4/projects/65746188/packages/pypi/simple" >> $GITHUB_ENV
           echo "UV_EXCLUDE_NEWER=false" >> $GITHUB_ENV
 
+          plat_name="${{ matrix.MANYLINUX.NAME }}"
+          plat_regex="([^.-]+\\.)*${plat_name}"
+          case "${{ matrix.PYTHON.VERSION }}" in
+            cp39)   py_tag_regex="cp39-abi3" ;;
+            cp314t) py_tag_regex="cp314-cp314t" ;;
+            cp315t) py_tag_regex="cp315(-cp315t|-abi3)?" ;;
+            *) py_tag_regex="${{ matrix.PYTHON.VERSION }}-[^-]+" ;;
+          esac
+
           case "${{ matrix.MANYLINUX.NAME }}" in
             manylinux_2_38_loongarch64)
-              check_file="${package}-${version}-.*manylinux_2_38_loongarch64.whl"
+              check_file="^${package}-${version}(-[^-]+)?-${py_tag_regex}-${plat_regex}\\.whl$"
               echo "CIBW_ARCHS=loongarch64" >> $GITHUB_ENV
               echo "CIBW_BUILD=${{ matrix.PYTHON.VERSION }}-manylinux_loongarch64" >> $GITHUB_ENV
               echo "CIBW_MANYLINUX_LOONGARCH64_IMAGE=ghcr.io/loong64/${{ matrix.MANYLINUX.CONTAINER }}" >> $GITHUB_ENV
               ;;
             musllinux_1_2_loongarch64)
-              check_file="${package}-${version}-.*musllinux_1_2_loongarch64.whl"
+              check_file="^${package}-${version}(-[^-]+)?-${py_tag_regex}-${plat_regex}\\.whl$"
               echo "CIBW_ARCHS=loongarch64" >> $GITHUB_ENV
               echo "CIBW_BUILD=${{ matrix.PYTHON.VERSION }}-musllinux_loongarch64" >> $GITHUB_ENV
               echo "CIBW_MUSLLINUX_LOONGARCH64_IMAGE=ghcr.io/loong64/${{ matrix.MANYLINUX.CONTAINER }}" >> $GITHUB_ENV
@@ -60,16 +69,16 @@ jobs:
               ;;
           esac
 
-          if [ -n "${{ matrix.PYTHON.ABI_VERSION }}" ]; then
-              echo "CIBW_CONFIG_SETTINGS=--build-option=--py-limited-api=${{ matrix.PYTHON.ABI_VERSION }}" >> $GITHUB_ENV
-          fi
-
-          if curl "https://gitlab.com/api/v4/projects/65746188/packages/pypi/simple/${package//./-}" | grep -oP '(?<=>)[^<]+\.whl' | grep -q "${check_file}"; then
+          if curl "https://gitlab.com/api/v4/projects/65746188/packages/pypi/simple/${package//./-}" | grep -oP '(?<=>)[^<]+\.whl' | grep -qE "$check_file"; then
             echo "Package ${package} ${version} already exists"
             echo "BUILD=false" >> $GITHUB_ENV
             exit 0
           fi
 
+          if [ -n "${{ matrix.PYTHON.ABI_VERSION }}" ]; then
+              echo "CIBW_CONFIG_SETTINGS=--build-option=--py-limited-api=${{ matrix.PYTHON.ABI_VERSION }}" >> $GITHUB_ENV
+          fi
+          
           full_json=$(curl -sSL "https://pypi.org/pypi/${package}/${version}/json")
           download_url=$(echo "$full_json" | jq -r '.urls[] | select(.packagetype=="sdist").url')
           if [ -z "$download_url" ]; then
@@ -94,6 +103,7 @@ jobs:
             RUSTUP_HOME="/root/.rustup"
             RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
+          CIBW_AUDIT_COMMAND: "ls -al {wheel}"
 
       - name: Check wheel
         run: |
