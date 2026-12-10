@@ -42,11 +42,12 @@ jobs:
 
           plat_name="${{ matrix.MANYLINUX.NAME }}"
           plat_regex="([^.-]+\\.)*${plat_name}"
+          py_version="${{ matrix.PYTHON.VERSION }}"
           case "${{ matrix.PYTHON.ABI_VERSION }}" in
             py39)  py_tag_regex="cp39-abi3" ;;
             py311) py_tag_regex="cp311-abi3" ;;
-            py315) py_tag_regex="cp315(-cp315t|-abi3)?" ;;
-            *) py_tag_regex="${{ matrix.PYTHON.VERSION }}-[^-]+" ;;
+            py315)  py_tag_regex='cp315-(cp315t|abi3\.abi3t)' ;;
+            *) py_tag_regex="${py_version%t}-[^-]+" ;;
           esac
 
           case "${{ matrix.MANYLINUX.NAME }}" in

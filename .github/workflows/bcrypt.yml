@@ -46,7 +46,7 @@ jobs:
           case "${{ matrix.PYTHON.VERSION }}" in
             cp39)   py_tag_regex="cp39-abi3" ;;
             cp314t) py_tag_regex="cp314-cp314t" ;;
-            cp315t) py_tag_regex="cp315(-cp315t|-abi3)?" ;;
+            cp315t) py_tag_regex='cp315-(cp315t|abi3\.abi3t)' ;;
             *) py_tag_regex="${{ matrix.PYTHON.VERSION }}-[^-]+" ;;
           esac
 
