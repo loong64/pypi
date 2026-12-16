@@ -20,8 +20,7 @@ jobs:
       matrix:
         os: [ 'ubuntu-24.04' ]
         arch: [ 'loongarch64' ]
-        build: [ "manylinux_"]
-        # build: [ "manylinux_", "musllinux_" ]
+        build: [ "manylinux_", "musllinux_" ]
         package: [ "pypandoc-binary" ]
     steps:
       - name: Get Source Code
@@ -63,15 +62,7 @@ jobs:
       - name: Prepare build
         if: env.BUILD != 'false'
         run: |
-          mkdir -p temp pypandoc/files
-          cd temp
-          wget "https://snapshot.debian.org/archive/debian/20260323T083223Z/pool/main/p/pandoc/pandoc_3.9-1_loong64.deb"
-          ar p pandoc_3.9-1_loong64.deb data.tar.xz > pandoc.tar.xz
-          tar -xf pandoc.tar.xz
-          cd -
-          cp temp/usr/bin/pandoc pypandoc/files/pandoc
-          cp temp/usr/share/doc/pandoc/copyright pypandoc/files/copyright.pandoc
-          rm -rf temp/*
+          wget -qO - https://github.com/loong64/pypandoc/commit/68fae4afcfd2e9a958bd3ca2dff48c7dfdc0720d.patch | git apply
 
       - name: Build wheels
         if: env.BUILD != 'false'
@@ -82,14 +73,13 @@ jobs:
           CIBW_ARCHS: "${{ matrix.arch }}"
           CIBW_BUILD: "cp39-${{ matrix.build }}${{ matrix.arch }}"
           CIBW_BEFORE_ALL: >
-            dnf install -y lua-devel numactl-devel &&
-            cp /lib64/liblua-5.4.so /lib64/liblua5.4.so.0.0.0 &&
-            ln -s /lib64/liblua5.4.so.0.0.0 /lib64/liblua5.4.so.0
+            pip install hatchling &&
+            python3 -c "import sys,os; sys.path.insert(0,'.'); from pypandoc.pandoc_download import download_pandoc; download_pandoc(targetfolder=os.path.join(os.getcwd(),'pypandoc','files'))"
           CIBW_BEFORE_BUILD: >
             cp -r pypandoc {package}/pypandoc &&
             cp README.md {package}/README.md &&
             cp pyproject.toml {package}/root_pyproject.toml
-          CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
+          CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH GITHUB_TOKEN
 
       - name: Check wheel
         run: |
