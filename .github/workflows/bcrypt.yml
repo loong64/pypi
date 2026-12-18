@@ -93,7 +93,7 @@ jobs:
 
       - name: Build wheels
         if: env.BUILD != 'false'
-        uses: loong64/cibuildwheel@v4.3.5
+        uses: loong64/cibuildwheel@v4.4.0
         env:
           CIBW_BEFORE_ALL_LINUX: >
             lld="$(/root/.cargo/bin/rustc --print target-libdir)/../bin/gcc-ld/ld.lld" &&
