@@ -53,6 +53,9 @@ jobs:
           fi
           wget -O - "$download_url" | tar xz --strip-components=1
 
+          if [ "${{ matrix.build }}" = "manylinux_" ]; then
+            sed -i 's/LIBCST_NO_LOCAL_SCHEME="1"/LIBCST_NO_LOCAL_SCHEME="1", RUSTFLAGS="-C link-arg=-fuse-ld=lld"/g' pyproject.toml
+          fi
           if [ "${{ matrix.build }}" = "musllinux_" ]; then
             cd native
             cargo update --package libc --precise 0.2.174
@@ -69,6 +72,9 @@ jobs:
         env:
           CIBW_ARCHS: "${{ matrix.arch }}"
           CIBW_BUILD: "*-${{ matrix.build }}${{ matrix.arch }}"
+          CIBW_BEFORE_BUILD: >
+            lld="$(/root/.cargo/bin/rustc --print target-libdir)/../bin/gcc-ld/ld.lld" &&
+            ln -sf "$lld" /usr/local/bin/ld.lld
           CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
           CIBW_TEST_SKIP: "*"
 
