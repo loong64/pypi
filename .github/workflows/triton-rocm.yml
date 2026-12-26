@@ -1,0 +1,125 @@
+name: gpu-build (triton-rocm)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        default: 'latest'
+        description: 'Package version'
+        type: string
+        required: true
+  schedule:
+    - cron: '0 17 * * *'
+
+jobs:
+  build_wheels:
+    name: Build ${{ matrix.build }}${{ matrix.arch }} wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ 'ubuntu-24.04' ]
+        arch: [ 'loongarch64' ]
+        build: [ "manylinux_" ]
+    steps:
+      - name: Get Source Code
+        run: |
+          package=triton-rocm
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            version="latest"
+          else
+            version=${{ github.event.inputs.version }}
+          fi
+          if [ "$version" = "latest" ]; then
+            version=$(curl -sSL "https://pypi.org/pypi/triton/json" | jq -r '.info.version')
+          fi
+          echo "Building package: ${package} version: ${version}"
+          echo "PIP_EXTRA_INDEX_URL=https://gitlab.com/api/v4/projects/65746188/packages/pypi/simple" >> $GITHUB_ENV
+          echo "UV_EXTRA_INDEX_URL=https://gitlab.com/api/v4/projects/65746188/packages/pypi/simple" >> $GITHUB_ENV
+          echo "UV_EXCLUDE_NEWER=false" >> $GITHUB_ENV
+
+          check_file="${package//-/_}-${version}-.*-${{ matrix.build }}.*_${{ matrix.arch }}.whl"
+          if curl "https://gitlab.com/api/v4/projects/90755147/packages/pypi/simple/${package//./-}" | grep -oP '(?<=>)[^<]+\.whl' | grep -q "${check_file}"; then
+            echo "Package ${package} ${version} already exists"
+            echo "BUILD=false" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          echo "PACKAGE_VERSION=${version}" >> $GITHUB_ENV
+          echo "VERSION=v${version}" >> $GITHUB_ENV
+
+      - name: Checkout
+        if: env.BUILD != 'false'
+        uses: actions/checkout@v7
+        with:
+          repository: triton-lang/triton
+          ref: ${{ env.VERSION }}
+          persist-credentials: false
+
+      - name: Setup QEMU
+        if: env.BUILD != 'false'
+        uses: docker/setup-qemu-action@v4
+
+      - name: Patch source
+        if: env.BUILD != 'false'
+        run: |
+          wget -qO - https://github.com/loong64/triton/commit/96a7eb540d35a0c27685ae9893c095f8b880606e.patch | git apply
+          git switch -c release/${{ env.PACKAGE_VERSION }}
+
+      - name: Build wheels
+        if: env.BUILD != 'false'
+        uses: loong64/cibuildwheel@v4.4.0
+        env:
+          CIBW_ARCHS: "${{ matrix.arch }}"
+          CIBW_BUILD: "cp31{1,4t,5t}-${{ matrix.build }}${{ matrix.arch }}"
+          CIBW_BEFORE_ALL_LINUX: "dnf install ccache clang lld -y"
+          CIBW_ENABLE: cpython-prerelease
+          CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
+          CIBW_ENVIRONMENT_LINUX: >-
+            MAX_JOBS=4
+            TRITON_WHEEL_NAME=triton-rocm
+            TRITON_DOWNLOAD_NVIDIA_TOOLCHAIN=OFF
+            TRITON_BUILD_NVIDIA_GSAN_RUNTIME=OFF
+            TRITON_BUILD_PROTON=OFF
+            TRITON_APPEND_CMAKE_ARGS='"-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--gc-sections"'
+            TRITON_EXT_ENABLED=ON
+            TRITON_BUILD_WITH_CLANG_LLD=1
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: auditwheel repair --exclude libtriton.so -w {dest_dir} {wheel}
+
+      - name: Build abi3 wheels
+        if: env.BUILD != 'false'
+        uses: loong64/cibuildwheel@v4.4.0
+        env:
+          CIBW_ARCHS: "${{ matrix.arch }}"
+          CIBW_BUILD: "cp312-${{ matrix.build }}${{ matrix.arch }}"
+          CIBW_BEFORE_ALL_LINUX: "dnf install ccache clang lld -y"
+          CIBW_ENVIRONMENT_PASS_LINUX: PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_EXCLUDE_NEWER RUNNER_ARCH
+          CIBW_ENVIRONMENT_LINUX: >-
+            MAX_JOBS=4
+            TRITON_WHEEL_NAME=triton-rocm
+            TRITON_DOWNLOAD_NVIDIA_TOOLCHAIN=OFF
+            TRITON_BUILD_NVIDIA_GSAN_RUNTIME=OFF
+            TRITON_BUILD_PROTON=OFF
+            TRITON_APPEND_CMAKE_ARGS='"-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--gc-sections"'
+            TRITON_EXT_ENABLED=ON
+            TRITON_BUILD_WITH_CLANG_LLD=1
+            TRITON_STABLE_ABI=ON
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: auditwheel repair --exclude libtriton.so -w {dest_dir} {wheel}
+
+      - name: Check wheel
+        if: env.BUILD != 'false'
+        run: |
+          ls -lh wheelhouse/*.whl
+          sha256sum wheelhouse/*.whl
+          echo "upload=true" >> "$GITHUB_ENV"
+
+      - name: Upload wheels
+        if: env.upload == 'true'
+        run: |
+          pip install twine==6.0.1
+          for file in wheelhouse/*.whl; do
+            twine upload --repository-url https://gitlab.com/api/v4/projects/90755147/packages/pypi "$file"
+          done
+        env:
+          TWINE_USERNAME: ${{ github.repository_owner }}
+          TWINE_PASSWORD: ${{ secrets.GL_TOKEN }}
