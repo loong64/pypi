@@ -63,7 +63,8 @@ jobs:
           CIBW_ARCHS: "${{ matrix.arch }}"
           CIBW_BUILD: "*-${{ matrix.build }}${{ matrix.arch }}"
           CIBW_BEFORE_ALL_LINUX: >
-            if command -v yum >/dev/null 2>&1; then yum install -y lld; fi &&
+            (command -v apk && apk add lld) || true &&
+            (command -v yum && yum -y install lld) || true &&
             curl -sSf https://sh.rustup.rs | sh -s -- -y
           CIBW_ENVIRONMENT_LINUX: >
             PATH="$HOME/.cargo/bin:$PATH"
